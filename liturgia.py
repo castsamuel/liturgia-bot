@@ -105,8 +105,10 @@ def publicar(embeds, webhook):
         try:
             with urllib.request.urlopen(req, timeout=30) as resposta:
                 print(f"Enviada: {embed['title']} (HTTP {resposta.status})", flush=True)
+        except urllib.error.HTTPError as erro:
+            raise RuntimeError(f"Discord respondeu com HTTP {erro.code}.") from None
         except (urllib.error.URLError, OSError):
-            raise RuntimeError("Falha ao enviar mensagem ao Discord.") from None
+            raise RuntimeError("Falha de conexão ao enviar mensagem ao Discord.") from None
         time.sleep(1)
 
 
