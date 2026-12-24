@@ -1,1 +1,1 @@
-# O projeto usa apenas bibliotecas padrão do Python.
+discord.py>=2.4,<3
