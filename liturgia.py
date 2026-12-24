@@ -1,143 +1,128 @@
+import argparse
 import json
 import os
-import urllib.request
+import time
 import urllib.error
+import urllib.request
 
 API_URL = os.getenv("LITURGIA_API_URL", "https://liturgia.up.railway.app/v2/")
-WEBHOOK_URL = os.environ["DISCORD_WEBHOOK"]
-
 CORES = {
-    "Verde": 0x2E8B57,
-    "Vermelho": 0xB22222,
-    "Roxo": 0x663399,
-    "Rosa": 0xDB7093,
-    "Branco": 0xD8D8D8,
+    "verde": 0x2E8B57, "vermelho": 0xB22222, "roxo": 0x663399,
+    "rosa": 0xDB7093, "branco": 0xD8D8D8,
 }
 
-def obter_json(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "LiturgiaDiariaDiscord/1.0"})
-    with urllib.request.urlopen(req, timeout=30) as response:
-        return json.loads(response.read().decode("utf-8"))
-
-def enviar_embed(titulo, descricao, cor):
-    payload = {
-        "embeds": [{
-            "title": titulo[:256],
-            "description": descricao[:4096],
-            "color": cor,
-            "footer": {"text": "Liturgia Diária | Igreja Católica"}
-        }]
-    }
-    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    req = urllib.request.Request(
-        WEBHOOK_URL,
-        data=body,
-        headers={"Content-Type": "application/json"},
-        method="POST"
-    )
-    with urllib.request.urlopen(req, timeout=30) as response:
-        print(f"Embed enviada: {titulo} (HTTP {response.status})")
 
 def dividir_texto(texto, limite=3800):
-    """Divide texto em blocos sem cortar palavras quando possível."""
-    partes = []
-    texto = texto.strip()
+    """Divide sem descartar caracteres do texto original."""
     while len(texto) > limite:
         corte = texto.rfind("\n", 0, limite)
         if corte < limite // 2:
             corte = texto.rfind(" ", 0, limite)
         if corte < 1:
             corte = limite
-        partes.append(texto[:corte].strip())
-        texto = texto[corte:].strip()
+        else:
+            corte += 1
+        yield texto[:corte]
+        texto = texto[corte:]
     if texto:
-        partes.append(texto)
-    return partes
+        yield texto
 
-def enviar_secao(titulo, texto, cor):
-    if not texto or not str(texto).strip():
-        return
-    for indice, parte in enumerate(dividir_texto(str(texto))):
-        sufixo = f" ({indice + 1})" if len(dividir_texto(str(texto))) > 1 else ""
-        enviar_embed(titulo + sufixo, parte, cor)
 
-def formatar_leitura(rotulo, item):
-    linhas = [f"> **{rotulo}**"]
-    titulo = item.get("titulo")
-    referencia = item.get("referencia")
-    refrao = item.get("refrao")
-    texto = item.get("texto", "")
+def montar_embeds(dados):
+    cor_nome = dados.get("cor") or ""
+    cor = CORES.get(cor_nome.lower(), 0x8B0000)
+    embeds = []
 
-    if titulo:
-        linhas.append(f"> *{titulo}*")
-    if referencia:
-        linhas.append(f"> {referencia}")
-    linhas.append("")
-    if refrao:
-        linhas.append(f"**R:** {refrao}")
-        linhas.append("")
-    if texto:
-        linhas.append(texto.strip())
-    return "\n".join(linhas).strip()
+    def adicionar(titulo, texto):
+        if not isinstance(texto, str) or not texto.strip():
+            return
+        partes = list(dividir_texto(texto))
+        for numero, parte in enumerate(partes, 1):
+            nome = f"{titulo} ({numero}/{len(partes)})" if len(partes) > 1 else titulo
+            embeds.append({"title": nome[:256], "description": parte, "color": cor,
+                           "footer": {"text": "Liturgia Diária | Igreja Católica"}})
 
-def lista_de_leituras(valor):
-    if isinstance(valor, list):
-        return valor
-    if isinstance(valor, dict):
-        return [valor]
-    return []
+    cabecalho = []
+    if dados.get("liturgia"):
+        cabecalho.append(f"**{dados['liturgia']}**")
+    if dados.get("data"):
+        cabecalho.append(f"> Data: {dados['data']}")
+    if dados.get("tempoLiturgico"):
+        cabecalho.append(f"> Tempo litúrgico: {dados['tempoLiturgico']}")
+    if cor_nome:
+        cabecalho.append(f"> Cor litúrgica: {cor_nome}")
+    adicionar("Liturgia Diária", "\n".join(cabecalho))
 
-def main():
-    liturgia = obter_json(API_URL)
-
-    if "erro" in liturgia:
-        raise RuntimeError(liturgia["erro"])
-
-    data = liturgia.get("data", "Data não informada")
-    celebracao = liturgia.get("liturgia", "Celebração não informada")
-    cor_nome = liturgia.get("cor", "Branco")
-    cor = CORES.get(cor_nome, 0x8B0000)
-
-    cabecalho = (
-        f"**{celebracao}**\n"
-        f"> Data: {data}\n"
-        f"> Cor litúrgica: {cor_nome}"
-    )
-    enviar_embed(f"LITURGIA DIÁRIA | {data}", cabecalho, cor)
-
-    leituras = liturgia.get("leituras", {})
-    secoes = [
+    antifonas = dados.get("antifonas") or {}
+    oracoes = dados.get("oracoes") or {}
+    leituras = dados.get("leituras") or {}
+    adicionar("Antífona de Entrada", antifonas.get("entrada"))
+    for chave, titulo in (
         ("primeiraLeitura", "Primeira Leitura"),
         ("salmo", "Salmo Responsorial"),
         ("segundaLeitura", "Segunda Leitura"),
         ("evangelho", "Evangelho"),
-    ]
+    ):
+        itens = leituras.get(chave) or []
+        if isinstance(itens, dict):
+            itens = [itens]
+        for item in itens:
+            if not isinstance(item, dict):
+                continue
+            partes = []
+            for campo in ("titulo", "referencia"):
+                if item.get(campo):
+                    partes.append(f"*{item[campo]}*")
+            if item.get("refrao"):
+                partes.append(f"**R:** {item['refrao']}")
+            if item.get("texto"):
+                partes.append(item["texto"])
+            adicionar(titulo, "\n\n".join(partes))
+    adicionar("Oração da Coleta", oracoes.get("coleta"))
+    adicionar("Oração sobre as Oferendas", oracoes.get("oferendas"))
+    adicionar("Antífona da Comunhão", antifonas.get("comunhao"))
+    adicionar("Oração depois da Comunhão", oracoes.get("comunhao"))
+    for grupo in (leituras, oracoes):
+        for extra in grupo.get("extras") or []:
+            if isinstance(extra, dict):
+                adicionar(extra.get("titulo") or "Liturgia", extra.get("texto"))
+    return embeds
 
-    for chave, rotulo in secoes:
-        for item in lista_de_leituras(leituras.get(chave)):
-            enviar_secao(rotulo, formatar_leitura(rotulo, item), cor)
 
-    oracoes = liturgia.get("oracoes", {})
-    antifonas = liturgia.get("antifonas", {})
+def obter_liturgia():
+    with urllib.request.urlopen(API_URL, timeout=30) as resposta:
+        dados = json.load(resposta)
+    if not isinstance(dados, dict) or dados.get("erro") or not dados.get("leituras"):
+        raise RuntimeError("A API não retornou leituras válidas.")
+    return dados
 
-    secoes_finais = [
-        ("Oração da Coleta", oracoes.get("coleta")),
-        ("Antífona de Entrada", antifonas.get("entrada")),
-        ("Oração sobre as Oferendas", oracoes.get("oferendas")),
-        ("Antífona da Comunhão", antifonas.get("comunhao")),
-        ("Oração depois da Comunhão", oracoes.get("comunhao")),
-    ]
 
-    for titulo, texto in secoes_finais:
-        enviar_secao(titulo, texto, cor)
+def publicar(embeds, webhook):
+    for embed in embeds:
+        corpo = json.dumps({"embeds": [embed]}, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(webhook, data=corpo, method="POST",
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resposta:
+                print(f"Enviada: {embed['title']} (HTTP {resposta.status})", flush=True)
+        except (urllib.error.URLError, OSError):
+            raise RuntimeError("Falha ao enviar mensagem ao Discord.") from None
+        time.sleep(1)
 
-    # Orações extras só são publicadas quando a API as disponibiliza.
-    extras = oracoes.get("extras", [])
-    for extra in extras:
-        if isinstance(extra, dict):
-            titulo = extra.get("titulo", "Oração")
-            texto = extra.get("texto", "")
-            enviar_secao(titulo, texto, cor)
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--preview", action="store_true", help="Exibe a publicação sem enviar")
+    args = parser.parse_args()
+    embeds = montar_embeds(obter_liturgia())
+    if args.preview:
+        print(json.dumps({"embeds": embeds}, ensure_ascii=False, indent=2))
+        return
+    webhook = os.getenv("DISCORD_WEBHOOK")
+    if not webhook:
+        raise SystemExit("DISCORD_WEBHOOK não configurado.")
+    publicar(embeds, webhook)
+
 
 if __name__ == "__main__":
     main()
