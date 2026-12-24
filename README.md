@@ -1,23 +1,22 @@
 # Liturgia Diária para Discord
 
-Webhook que consulta a API pública de Liturgia Diária e publica as leituras, orações e antífonas em embeds normais do Discord.
+O bot consulta a API Liturgia e publica as leituras e orações em embeds no canal de texto escolhido.
+
+## Execução
+
+O programa `bot.py` conecta ao Discord, envia as mensagens e encerra. O GitHub Actions executa o contêiner diariamente às 08h de Brasília, pelo cron UTC `0 11 * * *`. Execuções agendadas podem sofrer atrasos no GitHub.
+
+O programa espera `DISCORD_BOT_TOKEN` e `DISCORD_CHANNEL_ID` no ambiente. O workflow usa um segredo para o primeiro e uma variável para o segundo. O bot precisa estar autorizado a publicar no canal. O envio é registrado com o ID de cada mensagem.
+
+Para testar a montagem sem publicar, execute `python liturgia.py --preview`. Os testes locais são executados com `python -m unittest`.
 
 ## Arquivos
-- `liturgia.py`: consulta a API e monta as embeds.
-- `Dockerfile`: ambiente de execução.
-- `requirements.txt`: dependências (nenhuma dependência externa no momento).
-- `.github/workflows/liturgia.yml`: execução diária pelo GitHub Actions.
 
-## Configuração
-1. Crie um webhook no canal desejado do Discord.
-2. No GitHub, abra **Settings → Secrets and variables → Actions**.
-3. Crie um secret chamado `DISCORD_WEBHOOK` com a URL do webhook.
-4. Na aba **Actions**, execute manualmente o workflow **Liturgia Diária** para testar.
+- `liturgia.py` consulta a API e organiza os textos.
+- `bot.py` publica as embeds pelo bot.
+- `Dockerfile` prepara a execução.
+- `.github/workflows/liturgia.yml` agenda a publicação.
 
-## Horário
-O cron `0 11 * * *` corresponde a 08:00 no horário de Brasília (UTC-3).
+Fonte dos dados https://liturgia.up.railway.app/v2/
 
-## Fonte dos dados
-API comunitária: https://liturgia.up.railway.app/v2/
-
-A disponibilidade e a exatidão dos textos dependem da API de terceiros. O programa omite seções que não forem retornadas pela API.
+O programa omite partes ausentes na resposta da API.
