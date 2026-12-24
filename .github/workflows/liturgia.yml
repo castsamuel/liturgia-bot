@@ -1,0 +1,25 @@
+
+name: Liturgia Diária
+
+on:
+  schedule:
+    - cron: "0 11 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar repositório
+        uses: actions/checkout@v4
+
+      - name: Construir imagem Docker
+        run: docker build -t liturgia-discord .
+
+      - name: Publicar liturgia no Discord
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+        run: docker run --rm -e DISCORD_WEBHOOK="$DISCORD_WEBHOOK" liturgia-discord
